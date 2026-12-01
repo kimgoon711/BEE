@@ -112,7 +112,15 @@
   .rec .item input { font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; width: 100%; background: #fff; color: var(--ink); }
   .rec .item .x { padding: 4px 8px; font-size: 13px; color: var(--muted); }
   .rec .item .x.armed { color: var(--bad); font-weight: 700; }
-  .rec .add { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; margin-top: 4px; }
+  .rec .item { grid-template-columns: minmax(0,1fr) auto; row-gap: 6px; padding-bottom: 10px; border-bottom: 1px dashed var(--line); }
+  .rec .item .txt, .rec .item .dates { grid-column: 1 / -1; }
+  .rec .item .lab { white-space: normal; overflow-wrap: anywhere; }
+  .datebtn { position: relative; display: inline-flex; align-items: center; gap: 5px; font-size: 14px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--muted); white-space: nowrap; cursor: pointer; }
+  .datebtn.set { color: var(--ink); font-weight: 600; border-color: var(--accent); background: #fff4d6; }
+  .datebtn svg { width: 15px; height: 15px; flex: none; }
+  .datebtn input { position: absolute; inset: 0; width: 100% !important; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+  .rec .item .clr { padding: 4px 7px; font-size: 12px; color: var(--muted); }
+  .rec .add { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; margin-top: 4px; }
   .rec .add input, .rec .add select { font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; }
   .rec .none { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
   input:disabled { background: #f1eee6 !important; color: var(--muted) !important; }
@@ -181,6 +189,19 @@
   .cal-list .t span { font-size: 13px; color: var(--muted); }
   .cal-list .tag { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
   .cal-list .none { color: var(--muted); font-size: 14px; }
+  .todo-add { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 12px; display: grid; grid-template-columns: auto minmax(0,1fr); gap: 6px; }
+  .todo-add .ttl { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .todo-add input[type=text], .todo-add select { font: inherit; font-size: 16px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; width: 100%; }
+  .todo-add #todoText { grid-column: 1 / -1; }
+  .todo-add #todoAdd { grid-column: 1 / -1; }
+  .cal-list li.task { grid-template-columns: 4.2em auto minmax(0,1fr) auto; align-items: center; cursor: default; }
+  .cal-list li.task.done .t b { text-decoration: line-through; color: var(--muted); }
+  .chk { width: 26px; height: 26px; padding: 0; border-radius: 6px; font-size: 15px; line-height: 1; display: grid; place-items: center; }
+  .chk.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .cal-list .del { padding: 4px 8px; font-size: 12px; color: var(--muted); }
+  .cal-list .del.armed { color: var(--bad); font-weight: 700; }
+  .chip.todo { background: #2b2a26; }
+  .chip.todo.done { opacity: .4; text-decoration: line-through; }
   @media (max-width: 760px) {
     .cal-body { grid-template-columns: minmax(0, 1fr); }
     .cal-grid .day { min-height: 48px; }
@@ -294,6 +315,22 @@
   // ---------- state ----------
   let state = load() || { hives: [], nextNo: 1 };
   if (!Array.isArray(state.fields)) state.fields = [];
+  if (!Array.isArray(state.tasks)) state.tasks = [];
+  const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  const CAL_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3"/></svg>';
+  // 기록 값: { d: 'YYYY-MM-DD', t: '글' } (예전 형식인 문자열도 읽음)
+  function getVal(h, fid) {
+    const v = h.values && h.values[fid];
+    if (v == null) return { d: '', t: '' };
+    if (typeof v === 'string') return /^\d{4}-\d{2}-\d{2}$/.test(v) ? { d: v, t: '' } : { d: '', t: v };
+    return { d: v.d || '', t: v.t || '' };
+  }
+  function fmtDate(s) {
+    if (!s) return '';
+    const d = new Date(s + 'T00:00');
+    return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`;
+  }
+  const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   let selectedId = null;
   let placing = false;
   const view = { x: 0, y: 0, scale: 60 }; // scale = px per meter; x,y = world coords at screen center
@@ -509,16 +546,19 @@
         </button>
         <div class="rec">
           <h3>기록</h3>
-          ${state.fields.length ? '' : '<p class="none">아래에 항목 이름(예: 분봉날짜)을 적고 추가하면 모든 벌통에 같은 항목이 생겨요.</p>'}
-          ${state.fields.map((f, i) => `
+          ${state.fields.length ? '' : '<p class="none">항목 이름(예: 꿀따기 시기)을 추가하면 모든 벌통에 생겨요. 항목마다 달력으로 날짜를 고르고 내용도 적을 수 있어요.</p>'}
+          ${state.fields.map((f, i) => { const v = getVal(s, f.id); return `
             <div class="item">
               <span class="lab">${i + 1}) ${esc(f.label)}</span>
-              <input data-field="${esc(f.id)}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}" value="${esc(vals[f.id] ?? '')}">
-              <button class="x" data-delfield="${esc(f.id)}" title="항목 삭제">✕</button>
-            </div>`).join('')}
+              <button class="x" data-delfield="${esc(f.id)}" title="항목 삭제">삭제</button>
+              <span class="dates" style="display:flex;gap:4px;align-items:center">
+                <label class="datebtn ${v.d ? 'set' : ''}">${CAL_ICON}<span>${v.d ? fmtDate(v.d) : '날짜 선택'}</span><input type="date" data-fdate="${esc(f.id)}" value="${esc(v.d)}" aria-label="${esc(f.label)} 날짜"></label>
+                ${v.d ? `<button class="clr" data-fclear="${esc(f.id)}" title="날짜 지우기">✕</button>` : ''}
+              </span>
+              <input class="txt" data-ftext="${esc(f.id)}" value="${esc(v.t)}" placeholder="내용 (선택)">
+            </div>`; }).join('')}
           <div class="add">
-            <input id="newField" placeholder="예: 분봉날짜">
-            <select id="newType"><option value="auto">자동</option><option value="text">글</option><option value="date">날짜</option><option value="number">숫자</option></select>
+            <input id="newField" placeholder="새 항목 (예: 꿀따기 시기)">
             <button id="btnAddField">추가</button>
           </div>
         </div>
@@ -570,12 +610,17 @@
       panel.querySelector('#dirLabel').textContent = dirName(s.rot);
     });
     panel.querySelector('#btnLock').onclick = () => upd(() => s.locked = !s.locked, true);
-    panel.querySelectorAll('[data-field]').forEach(inp => {
-      inp.oninput = inp.onchange = () => upd(() => {
-        s.values = { ...(s.values || {}) };
-        if (inp.value === '') delete s.values[inp.dataset.field]; else s.values[inp.dataset.field] = inp.value;
-      });
+    const setVal = (fid, patch, full) => upd(() => {
+      const v = { ...getVal(s, fid), ...patch };
+      s.values = { ...(s.values || {}) };
+      if (!v.d && !v.t) delete s.values[fid]; else s.values[fid] = v;
+    }, full);
+    panel.querySelectorAll('[data-fdate]').forEach(inp => {
+      inp.onclick = () => { try { inp.showPicker(); } catch (e) {} };
+      inp.onchange = () => setVal(inp.dataset.fdate, { d: inp.value }, true);
     });
+    panel.querySelectorAll('[data-fclear]').forEach(b => b.onclick = () => setVal(b.dataset.fclear, { d: '' }, true));
+    panel.querySelectorAll('[data-ftext]').forEach(inp => inp.oninput = () => setVal(inp.dataset.ftext, { t: inp.value }));
     panel.querySelectorAll('[data-delfield]').forEach(b => b.onclick = () => {
       if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '삭제?'; return; }
       const id = b.dataset.delfield;
@@ -588,9 +633,7 @@
       const inp = panel.querySelector('#newField');
       const label = inp.value.trim();
       if (!label) { inp.focus(); return; }
-      let type = panel.querySelector('#newType').value;
-      if (type === 'auto') type = /날짜|날자|일자|날$|일$/.test(label) ? 'date' : /수$|개수|무게|kg|장$/.test(label) ? 'number' : 'text';
-      upd(() => state.fields.push({ id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), label, type }), true);
+      upd(() => state.fields.push({ id: newId('f'), label }), true);
     };
     panel.querySelector('#btnAddField').onclick = addField;
     panel.querySelector('#newField').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addField(); } };
@@ -801,7 +844,7 @@
     try {
       const data = JSON.parse(await f.text());
       if (!Array.isArray(data.hives)) throw new Error('형식 오류');
-      state = { fields: Array.isArray(data.fields) ? data.fields : [], hives: data.hives, nextNo: data.nextNo || (Math.max(0, ...data.hives.map(h => h.no || 0)) + 1) };
+      state = { tasks: Array.isArray(data.tasks) ? data.tasks : [], fields: Array.isArray(data.fields) ? data.fields : [], hives: data.hives, nextNo: data.nextNo || (Math.max(0, ...data.hives.map(h => h.no || 0)) + 1) };
       selectedId = null; save(); render(); fitAll();
     } catch (err) { alert('파일을 읽을 수 없습니다: ' + err.message); }
     fileInput.value = '';
@@ -810,19 +853,18 @@
   // ---------- calendar ----------
   const cal = document.getElementById('cal');
   const FIELD_COLORS = ['#c47f00', '#3b8a3b', '#3b6fc4', '#b4492f', '#7a4fb0', '#1f8a8a', '#a0527a'];
-  const DOW = ['일', '월', '화', '수', '목', '금', '토'];
   let calMonth = null, calPick = null;
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   function calEvents() {
     const out = [];
     state.fields.forEach((f, fi) => {
-      if (f.type !== 'date') return;
       for (const h of state.hives) {
-        const v = h.values && h.values[f.id];
-        if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) out.push({ date: v, hive: h, field: f, color: FIELD_COLORS[fi % FIELD_COLORS.length] });
+        const v = getVal(h, f.id);
+        if (v.d) out.push({ kind: 'rec', date: v.d, hive: h, field: f, text: v.t, color: FIELD_COLORS[fi % FIELD_COLORS.length] });
       }
     });
-    return out.sort((a, b) => a.date.localeCompare(b.date) || (a.hive.name || '').localeCompare(b.hive.name || ''));
+    for (const t of state.tasks) out.push({ kind: 'task', date: t.date, task: t, hive: state.hives.find(h => h.id === t.hiveId) });
+    return out.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? 0 : a.kind === 'task' ? 1 : -1));
   }
   function openCal() {
     setPlacing(false);
@@ -845,6 +887,7 @@
     const d = new Date(y, m - 1 + n, 1);
     calMonth = ymd(d).slice(0, 7); calPick = null; renderCal();
   }
+  let todoDate = null;
   function renderCal() {
     const [y, m] = calMonth.split('-').map(Number);
     document.getElementById('calTitle').textContent = `${y}년 ${m}월`;
@@ -854,6 +897,7 @@
     const first = new Date(y, m - 1, 1);
     const start = new Date(y, m - 1, 1 - first.getDay());
     const today = ymd(new Date());
+    const chipText = e => e.kind === 'task' ? e.task.text : (e.hive.name || '이름 없음');
     let html = DOW.map((d, i) => `<div class="dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('');
     const weeks = Math.ceil((first.getDay() + new Date(y, m, 0).getDate()) / 7);
     for (let i = 0; i < weeks * 7; i++) {
@@ -861,35 +905,76 @@
       const key = ymd(d), list = byDay[key] || [];
       const cls = ['day', d.getMonth() !== m - 1 ? 'out' : '', key === today ? 'today' : '', key === calPick ? 'picked' : '', d.getDay() === 0 ? 'sun' : d.getDay() === 6 ? 'sat' : ''].join(' ');
       html += `<button class="${cls}" data-day="${key}"><span class="dn">${d.getDate()}</span>
-        ${list.slice(0, 3).map(e => `<span class="chip" style="background:${e.color}">${esc(e.hive.name || '이름 없음')}</span>`).join('')}
+        ${list.slice(0, 3).map(e => e.kind === 'task'
+          ? `<span class="chip todo ${e.task.done ? 'done' : ''}">${esc(chipText(e))}</span>`
+          : `<span class="chip" style="background:${e.color}">${esc(chipText(e))}</span>`).join('')}
         ${list.length > 3 ? `<span class="more">+${list.length - 3}</span>` : list.length && window.innerWidth <= 760 ? `<span class="more">${list.length}건</span>` : ''}
       </button>`;
     }
     const grid = document.getElementById('calGrid');
     grid.innerHTML = html;
     grid.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
-      calPick = calPick === b.dataset.day ? null : b.dataset.day; renderCal();
+      calPick = calPick === b.dataset.day ? null : b.dataset.day;
+      if (calPick) todoDate = calPick;
+      renderCal();
     });
-    // 오른쪽(휴대폰은 아래) 목록: 고른 날 또는 이번 달 전체
+
     const shown = calPick ? (byDay[calPick] || []) : evs.filter(e => e.date.startsWith(calMonth));
     const pd = calPick ? new Date(calPick + 'T00:00') : null;
-    const head = calPick ? `${pd.getMonth() + 1}월 ${pd.getDate()}일 (${DOW[pd.getDay()]}) 기록` : `${m}월 기록 ${shown.length}건`;
-    let lh = `<h3>${head}</h3>`;
-    if (!state.fields.some(f => f.type === 'date')) {
-      lh += `<p class="none">아직 날짜 항목이 없어요. 벌통을 누르고 기록에 "분봉날짜" 같은 항목을 추가한 뒤 날짜를 적으면 여기에 모여요.</p>`;
-    } else if (!shown.length) {
-      lh += `<p class="none">${calPick ? '이 날은' : '이번 달에는'} 적은 날짜가 없어요.</p>`;
+    const head = calPick ? `${pd.getMonth() + 1}월 ${pd.getDate()}일 (${DOW[pd.getDay()]})` : `${m}월 일정 ${shown.length}건`;
+    if (!todoDate || (!calPick && !todoDate.startsWith(calMonth))) todoDate = calMonth === today.slice(0, 7) ? today : calMonth + '-01';
+    const hiveOpts = [...state.hives].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+      .map(h => `<option value="${esc(h.id)}">${esc(h.name || '이름 없는 벌통')}</option>`).join('');
+    let lh = `<h3>${head}</h3>
+      <div class="todo-add">
+        <span class="ttl">할 일 추가</span>
+        <label class="datebtn set">${CAL_ICON}<span>${fmtDate(todoDate)}</span><input type="date" id="todoDate" value="${todoDate}" aria-label="할 일 날짜"></label>
+        <select id="todoHive" aria-label="벌통"><option value="">벌통 전체</option>${hiveOpts}</select>
+        <input type="text" id="todoText" placeholder="예: 내검, 꿀 따기, 계상 올리기">
+        <button id="todoAdd" class="primary">추가</button>
+      </div>`;
+    if (!shown.length) {
+      lh += `<p class="none">${calPick ? '이 날은' : '이번 달에는'} 일정이 없어요. 벌통 기록에서 날짜를 고르거나 위에서 할 일을 추가하세요.</p>`;
     } else {
       lh += '<ul>' + shown.map(e => {
         const dd = new Date(e.date + 'T00:00');
-        return `<li data-hive="${esc(e.hive.id)}">
-          <span class="d">${dd.getMonth() + 1}/${dd.getDate()}<span class="w">${DOW[dd.getDay()]}요일</span></span>
-          <span class="t"><b>${esc(e.hive.name || '이름 없는 벌통')}</b><span><i class="tag" style="background:${e.color}"></i>${esc(e.field.label)}</span></span>
+        const dcol = `<span class="d">${dd.getMonth() + 1}/${dd.getDate()}<span class="w">${DOW[dd.getDay()]}요일</span></span>`;
+        if (e.kind === 'task') {
+          const t = e.task;
+          const who = t.hiveId ? (e.hive ? e.hive.name || '이름 없는 벌통' : '삭제된 벌통') : '벌통 전체';
+          return `<li class="task ${t.done ? 'done' : ''}">${dcol}
+            <button class="chk ${t.done ? 'on' : ''}" data-tdone="${esc(t.id)}" title="완료">${t.done ? '✓' : ''}</button>
+            <span class="t"><b>${esc(t.text)}</b><span>할 일 · ${esc(who)}</span></span>
+            <button class="del" data-tdel="${esc(t.id)}">삭제</button></li>`;
+        }
+        return `<li data-hive="${esc(e.hive.id)}">${dcol}
+          <span class="t"><b>${esc(e.hive.name || '이름 없는 벌통')}</b><span><i class="tag" style="background:${e.color}"></i>${esc(e.field.label)}${e.text ? ' · ' + esc(e.text) : ''}</span></span>
         </li>`;
       }).join('') + '</ul>';
     }
     const list = document.getElementById('calList');
     list.innerHTML = lh;
+    const td = list.querySelector('#todoDate');
+    td.onclick = () => { try { td.showPicker(); } catch (e) {} };
+    td.onchange = () => { if (td.value) { todoDate = td.value; td.previousElementSibling.textContent = fmtDate(todoDate); } };
+    const addTodo = () => {
+      const inp = list.querySelector('#todoText');
+      const text = inp.value.trim();
+      if (!text) { inp.focus(); return; }
+      state.tasks.push({ id: newId('t'), date: todoDate, text, hiveId: list.querySelector('#todoHive').value || null, done: false });
+      save(); render();
+      if (!cal.hidden) { renderCal(); list.querySelector('#todoText').focus(); }
+    };
+    list.querySelector('#todoAdd').onclick = addTodo;
+    list.querySelector('#todoText').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addTodo(); } };
+    list.querySelectorAll('[data-tdone]').forEach(b => b.onclick = () => {
+      const t = state.tasks.find(x => x.id === b.dataset.tdone); if (!t) return;
+      t.done = !t.done; save(); render();
+    });
+    list.querySelectorAll('[data-tdel]').forEach(b => b.onclick = () => {
+      if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '삭제?'; return; }
+      state.tasks = state.tasks.filter(x => x.id !== b.dataset.tdel); save(); render();
+    });
     list.querySelectorAll('[data-hive]').forEach(li => li.onclick = () => {
       selectedId = li.dataset.hive; cal.hidden = true;
       const h = getSel(); if (h) { view.x = h.x; view.y = h.y; applyView(); }
