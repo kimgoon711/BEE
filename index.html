@@ -100,6 +100,19 @@
     font-size: 14px; cursor: pointer;
   }
   .list li:hover { background: #faf7ef; }
+  .list li { flex-wrap: wrap; }
+  .list .tasks { flex-basis: 100%; list-style: none; margin: 2px 0 2px 15px; padding: 0; }
+  .list .tasks li { padding: 2px 0; font-size: 13px; gap: 6px; flex-wrap: nowrap; cursor: default; }
+  .list .tasks li:hover { background: none; }
+  .list .tasks .tchk { width: 20px; height: 20px; padding: 0; border-radius: 5px; flex: none; font-size: 12px; line-height: 1; }
+  .list .tasks .tgo { flex: 1; min-width: 0; text-align: left; border: none; background: none; padding: 2px 0; font-size: 13px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .list .tasks .tgo:hover { text-decoration: underline; }
+  .list .tasks .when { font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 4px; color: var(--muted); }
+  .list .tasks .late .when { color: var(--bad); }
+  .list .tasks .today .when { color: #b07d00; }
+  .list .tasks .moret { color: var(--muted); padding-left: 26px; }
+  .list .allrow { background: #faf7ef; margin-bottom: 4px; cursor: default; }
+  .list .allrow:hover { background: #faf7ef; }
   .list li.sel { background: #fff4d6; }
   .name-input { font-size: 18px !important; font-weight: 700; }
   .lock-btn { width: 100%; margin-bottom: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; }
@@ -524,6 +537,23 @@
     return names[Math.round(r / 45) % 8];
   }
 
+  // 벌통별 남은 할 일 (hiveId null = 모든 벌통)
+  function openTasks(hiveId) {
+    return state.tasks.filter(t => !t.done && (t.hiveId || null) === hiveId).sort((a, b) => a.date.localeCompare(b.date));
+  }
+  function taskLines(list) {
+    if (!list.length) return '';
+    const today = ymd(new Date());
+    const MAX = 3;
+    return `<ul class="tasks">${list.slice(0, MAX).map(t => {
+      const d = new Date(t.date + 'T00:00');
+      const cls = t.date < today ? 'late' : t.date === today ? 'today' : '';
+      const when = t.date === today ? '오늘' : `${d.getMonth() + 1}/${d.getDate()}`;
+      return `<li class="${cls}"><button class="tchk" data-tchk="${esc(t.id)}" title="완료로 표시"></button>
+        <button class="tgo" data-tgo="${esc(t.date)}" title="달력에서 보기"><span class="when">${when}${cls === 'late' ? ' 지남' : ''}</span>${esc(t.text)}</button></li>`;
+    }).join('')}${list.length > MAX ? `<li class="moret">외 ${list.length - MAX}건</li>` : ''}</ul>`;
+  }
+
   function renderPanel() {
     const s = getSel();
     let html = '';
@@ -577,11 +607,14 @@
           <button id="btnDel" class="danger" ${L ? 'disabled title="고정을 풀어야 삭제할 수 있어요"' : ''}>삭제</button>
         </div>`;
     }
+    const allTasks = openTasks(null);
     html += `<div class="list"><h3>벌통 목록 (${state.hives.length})</h3><ul>
+      ${allTasks.length ? `<li class="allrow"><span class="dot" style="background:#2b2a26"></span><span class="nm">모든 벌통 할 일</span>${taskLines(allTasks)}</li>` : ''}
       ${[...state.hives].sort((a, b) => a.no - b.no).map(h => `
         <li data-id="${h.id}" class="${h.id === selectedId ? 'sel' : ''}">
           <span class="dot" style="background:${(STATUS[h.status] || STATUS.ok).color}"></span>
           <span class="nm">${esc(h.name || '이름 없음')}</span>${h.locked ? '<span class="lk">고정</span>' : ''}
+          ${taskLines(openTasks(h.id))}
         </li>`).join('')}
     </ul></div>`;
     panel.innerHTML = html;
@@ -590,7 +623,19 @@
 
   function bindPanel() {
     const s = getSel();
-    panel.querySelectorAll('.list li').forEach(li => li.onclick = () => {
+    panel.querySelectorAll('.list [data-tchk]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const t = state.tasks.find(x => x.id === b.dataset.tchk); if (!t) return;
+      t.done = true; save(); render();
+    });
+    panel.querySelectorAll('.list [data-tgo]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const d = b.dataset.tgo;
+      setPlacing(false);
+      calMonth = d.slice(0, 7); calPick = d; todoDate = d;
+      cal.hidden = false; renderCal();
+    });
+    panel.querySelectorAll('.list li[data-id]').forEach(li => li.onclick = () => {
       selectedId = li.dataset.id;
       const h = getSel(); view.x = h.x; view.y = h.y; applyView();
       render();
