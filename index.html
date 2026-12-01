@@ -3,7 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>양봉장 벌통 배치</title>
+<title>양봉장 배치도</title>
+<meta name="theme-color" content="#e0a100">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="양봉장">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
   :root {
     --bg: #f6f3ea;
@@ -244,8 +252,8 @@
   <button id="btnAdd" class="primary">＋ 벌통 설치</button>
   <button id="btnCal">달력</button>
   <span class="spacer"></span>
-  <button id="btnExport" title="배치도를 JSON 파일로 저장">내보내기</button>
-  <button id="btnImport" title="JSON 파일 불러오기">불러오기</button>
+  <button id="btnExport" title="모든 기록을 백업 파일로 저장">백업 저장</button>
+  <button id="btnImport" title="백업 파일에서 되살리기">백업 불러오기</button>
   <input id="fileInput" type="file" accept="application/json,.json" hidden>
 </header>
 
@@ -360,8 +368,13 @@
   function load() {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch { return null; }
   }
+  const firstRun = localStorage.getItem(STORAGE_KEY) === null;
+  let saveWarned = false;
   function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    catch (err) {
+      if (!saveWarned) { saveWarned = true; alert('기기에 저장하지 못했어요. 저장 공간을 확인하고 "백업 저장"으로 기록을 꼭 보관하세요.'); }
+    }
   }
 
   // ---------- coords ----------
@@ -874,13 +887,29 @@
   });
 
   // ---------- import / export ----------
-  document.getElementById('btnExport').onclick = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  document.getElementById('btnExport').onclick = async () => {
+    const now = new Date();
+    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const name = `양봉장백업_${stamp}.json`;
+    const data = JSON.stringify({ app: 'bee-apiary', version: 1, savedAt: now.toISOString(), ...state }, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    // 아이패드·휴대폰: 공유 창에서 "파일에 저장"을 고를 수 있게
+    try {
+      const file = new File([blob], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: '양봉장 백업' });
+        localStorage.setItem('bee.lastBackup', now.toISOString());
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return; // 공유 창을 닫음
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `양봉장배치_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    try { localStorage.setItem('bee.lastBackup', now.toISOString()); } catch {}
   };
   const fileInput = document.getElementById('fileInput');
   document.getElementById('btnImport').onclick = () => fileInput.click();
@@ -888,7 +917,9 @@
     const f = fileInput.files[0]; if (!f) return;
     try {
       const data = JSON.parse(await f.text());
-      if (!Array.isArray(data.hives)) throw new Error('형식 오류');
+      if (!Array.isArray(data.hives)) throw new Error('양봉장 백업 파일이 아니에요');
+      const when = data.savedAt ? new Date(data.savedAt).toLocaleString('ko-KR') : '날짜 모름';
+      if (!confirm(`백업(${when}, 벌통 ${data.hives.length}개)으로 되살릴까요?\n지금 패드에 있는 기록은 이 백업으로 바뀝니다.`)) { fileInput.value = ''; return; }
       state = { tasks: Array.isArray(data.tasks) ? data.tasks : [], fields: Array.isArray(data.fields) ? data.fields : [], hives: data.hives, nextNo: data.nextNo || (Math.max(0, ...data.hives.map(h => h.no || 0)) + 1) };
       selectedId = null; save(); render(); fitAll();
     } catch (err) { alert('파일을 읽을 수 없습니다: ' + err.message); }
@@ -1033,7 +1064,13 @@
   document.getElementById('calToday').onclick = () => { calMonth = ymd(new Date()).slice(0, 7); calPick = null; renderCal(); };
 
   // ---------- init ----------
-  if (!state.hives.length) {
+  // 기록이 브라우저 정리 때 지워지지 않도록 요청
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
+  // 인터넷 없이도 열리도록 오프라인 저장 (https 또는 localhost에서만 동작)
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+  if (firstRun && !state.hives.length) {
     // 처음 실행 시 예시 벌통 6개 (2줄 배치)
     for (let i = 0; i < 6; i++) {
       makeHive((i % 3) * 1.2 - 1.2, Math.floor(i / 3) * 2 - 1, { rot: 0, status: i === 4 ? 'warn' : 'ok' });
