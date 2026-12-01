@@ -117,7 +117,8 @@
   .rec .none { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
   input:disabled { background: #f1eee6 !important; color: var(--muted) !important; }
   .list li .lk { font-size: 11px; color: #fff; background: #2b2a26; border-radius: 4px; padding: 1px 5px; }
-  .list li .pos { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .list li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .list li .pos { white-space: nowrap; flex: none; margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
   /* hive svg styling */
   .hive { cursor: move; }
@@ -126,7 +127,7 @@
   .hive .plank { stroke: rgba(80,50,20,.35); stroke-width: 0.012; }
   .hive .board { fill: #a77a45; stroke: #6b4a22; stroke-width: 0.015; }
   .hive .slot { fill: #2b1d0e; }
-  .hive .label { font-size: 0.16px; font-weight: 700; fill: #3a2a12; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .hive .label { font-weight: 700; fill: #3a2a12; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
   .hive .name { font-size: 0.13px; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgba(0,0,0,.55); stroke-width: 0.03px; pointer-events: none; }
   .hive .sel-ring { fill: none; stroke: #fff; stroke-width: 0.03; stroke-dasharray: 0.08 0.05; }
   .hive .rot-handle { fill: #fff; stroke: var(--ink); stroke-width: 0.02; cursor: grab; }
@@ -303,17 +304,12 @@
     const st = STATUS[h.status] || STATUS.ok;
     el('circle', { cx: w / 2 - 0.07, cy: -d / 2 + 0.07, r: 0.04, fill: st.color, stroke: '#fff', 'stroke-width': 0.012 }, g);
     // 번호 (회전 반대로 해서 항상 바로 보이게)
-    const t = el('text', { class: 'label', transform: `rotate(${-(h.rot || 0)})` }, g);
-    t.textContent = h.no != null ? h.no : '';
+    if (!ghost && h.name) drawLidName(h, g);
     if (!ghost && h.locked) {
       const lk = el('g', { transform: `translate(${-w / 2 + 0.08} ${-d / 2 + 0.08}) rotate(${-(h.rot || 0)})` }, g);
       el('circle', { r: 0.065, fill: '#2b2a26' }, lk);
       el('rect', { x: -0.03, y: -0.008, width: 0.06, height: 0.045, rx: 0.008, fill: '#fff' }, lk);
       el('path', { d: 'M-0.018 -0.008 v-0.016 a0.018 0.018 0 0 1 0.036 0 v0.016', fill: 'none', stroke: '#fff', 'stroke-width': 0.01 }, lk);
-    }
-    if (!ghost && h.name) {
-      const n = el('text', { class: 'name', transform: `rotate(${-(h.rot || 0)}) translate(0 ${d / 2 + 0.24})` }, g);
-      n.textContent = h.name;
     }
     if (!ghost && h.id === selectedId) {
       el('rect', { class: 'sel-ring', x: -w / 2 - 0.06, y: -d / 2 - 0.06, width: w + 0.12, height: d + 0.2, rx: 0.05 }, g);
@@ -324,6 +320,55 @@
       handle.dataset.role = 'rotate';
     }
     return g;
+  }
+
+  // 뚜껑 위에 이름 쓰기: 항상 바로 서 있게, 길면 두 줄로 줄이고 글자 크기를 맞춤
+  function textUnits(str) { let u = 0; for (const ch of str) u += /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af\u4e00-\u9fff]/.test(ch) ? 1 : 0.6; return u; }
+  function drawLidName(h, g) {
+    const r = ((h.rot || 0) % 180 + 180) % 180;
+    const sideways = r > 45 && r < 135;
+    const availW = (sideways ? HIVE_D : HIVE_W) - 0.08;
+    const availH = (sideways ? HIVE_W : HIVE_D) - 0.1;
+    const name = h.name.trim();
+    // 1~3줄 중 글자가 가장 크게 들어가는 배치를 고름 (띄어쓰기 우선으로 나눔)
+    const splitInto = n => {
+      if (n === 1) return [name];
+      const words = name.split(/\s+/);
+      const useWords = words.length >= n;
+      const pieces = useWords ? words : [...name.replace(/\s+/g, '')];
+      const j = useWords ? ' ' : '';
+      if (pieces.length < n) return null;
+      let best = null;
+      const consider = cuts => {
+        const ls = []; let prev = 0;
+        for (const c of [...cuts, pieces.length]) { ls.push(pieces.slice(prev, c).join(j)); prev = c; }
+        const m = Math.max(...ls.map(textUnits));
+        if (!best || m < best.m) best = { m, ls };
+      };
+      for (let i = 1; i < pieces.length; i++) {
+        if (n === 2) consider([i]);
+        else for (let k = i + 1; k < pieces.length; k++) consider([i, k]);
+      }
+      return best.ls;
+    };
+    let best = null;
+    for (let n = 1; n <= 3; n++) {
+      const ls = splitInto(n);
+      if (!ls) continue;
+      const f = Math.min(0.16, availW / Math.max(...ls.map(textUnits)), availH / (ls.length * 1.15));
+      if (!best || f > best.fs * 1.08) best = { lines: ls, fs: f };
+    }
+    let { lines, fs } = best;
+    if (fs < 0.06) {
+      fs = 0.06;
+      const max = Math.floor(availW / fs);
+      lines = lines.map(l => textUnits(l) * fs > availW ? [...l].slice(0, Math.max(1, max - 1)).join('') + '…' : l);
+    }
+    const t = el('text', { class: 'label', transform: `rotate(${-(h.rot || 0)})`, 'font-size': fs }, g);
+    lines.forEach((l, i) => {
+      const ts = el('tspan', { x: 0, y: (i - (lines.length - 1) / 2) * fs * 1.15 }, t);
+      ts.textContent = l;
+    });
   }
 
   function render() {
@@ -375,7 +420,7 @@
     } else {
       const L = !!s.locked;
       const vals = s.values || {};
-      html += `<h2>${esc(s.no)}번 벌통</h2>
+      html += `<h2 id="selTitle">${esc(s.name || '이름 없는 벌통')}</h2>
         <div class="field"><label for="fName">벌통 이름</label><input id="fName" class="name-input" value="${esc(s.name)}" placeholder="이름을 입력하세요 (예: 봄 분봉군)"></div>
         <button id="btnLock" class="lock-btn ${L ? 'on' : ''}">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" stroke="none"/><path d="${L ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V5a3 3 0 0 1 5.8-1'}"/></svg>
@@ -419,7 +464,7 @@
       ${[...state.hives].sort((a, b) => a.no - b.no).map(h => `
         <li data-id="${h.id}" class="${h.id === selectedId ? 'sel' : ''}">
           <span class="dot" style="background:${(STATUS[h.status] || STATUS.ok).color}"></span>
-          <span class="nm">${esc(h.no)}번 ${esc(h.name || '')}</span>${h.locked ? '<span class="lk">고정</span>' : ''}
+          <span class="nm">${esc(h.name || '이름 없음')}</span>${h.locked ? '<span class="lk">고정</span>' : ''}
           <span class="pos">${h.x.toFixed(1)}, ${h.y.toFixed(1)}</span>
         </li>`).join('')}
     </ul></div>`;
@@ -439,7 +484,9 @@
     panel.querySelector('#fName').oninput = e => upd(() => {
       s.name = e.target.value;
       const nm = panel.querySelector(`.list li[data-id="${s.id}"] .nm`);
-      if (nm) nm.textContent = `${s.no}번 ${s.name}`;
+      if (nm) nm.textContent = s.name || '이름 없음';
+      const tt = panel.querySelector('#selTitle');
+      if (tt) tt.textContent = s.name || '이름 없는 벌통';
     });
     panel.querySelector('#fMemo').oninput = e => upd(() => s.memo = e.target.value);
     panel.querySelector('#fX').onchange = e => upd(() => s.x = parseFloat(e.target.value) || 0, true);
@@ -476,7 +523,7 @@
     panel.querySelectorAll('[data-status]').forEach(b => b.onclick = () => upd(() => s.status = b.dataset.status, true));
     panel.querySelectorAll('[data-color]').forEach(b => b.onclick = () => upd(() => s.color = b.dataset.color, true));
     panel.querySelector('#btnDel').onclick = () => {
-      if (!confirm(`${s.no}번 벌통을 삭제할까요?`)) return;
+      if (!confirm(`'${s.name || '이름 없는 벌통'}'을(를) 삭제할까요?`)) return;
       state.hives = state.hives.filter(h => h.id !== s.id);
       selectedId = null; save(); render();
     };
