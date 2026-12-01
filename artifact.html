@@ -141,6 +141,65 @@
   .dist-line { stroke: #fff; stroke-width: 0.02; stroke-dasharray: 0.1 0.08; }
   .dist-text { font-size: 0.14px; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgba(0,0,0,.6); stroke-width: 0.035px; }
 
+  .placebar {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    display: none; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+    background: #2b2a26; color: #fff; padding: 8px 8px 8px 14px; border-radius: 14px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.25); font-size: 14px; max-width: calc(100% - 24px);
+  }
+  .placebar.show { display: flex; }
+  .placebar button { border: none; padding: 9px 14px; font-weight: 600; }
+  .placebar .undo { background: #4a4740; color: #fff; }
+  .placebar .undo:disabled { opacity: .4; }
+  .placebar .done { background: var(--accent); color: var(--accent-ink); }
+  #cal {
+    position: absolute; inset: 0; z-index: 5; background: var(--bg);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #cal[hidden] { display: none; }
+  .cal-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .cal-head h2 { margin: 0; font-size: 18px; min-width: 7.5em; text-align: center; font-variant-numeric: tabular-nums; }
+  .cal-head .nav { width: 40px; padding: 7px 0; font-size: 16px; }
+  .cal-body { flex: 1; overflow-y: auto; padding: 12px 14px 20px; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-content: start; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .cal-grid .dow { font-size: 12px; color: var(--muted); text-align: center; padding: 2px 0 4px; font-weight: 600; }
+  .cal-grid .dow.sun, .cal-grid .day.sun .dn { color: var(--bad); }
+  .cal-grid .dow.sat, .cal-grid .day.sat .dn { color: #3b6fc4; }
+  .cal-grid .day {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    min-height: 74px; padding: 4px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; overflow: hidden; text-align: left;
+    font: inherit; color: var(--ink);
+  }
+  .cal-grid .day.out { opacity: .35; }
+  .cal-grid .day.today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .cal-grid .day.picked { background: #fff4d6; border-color: var(--ink); }
+  .cal-grid .dn { font-size: 13px; font-weight: 600; }
+  .chip { font-size: 11px; line-height: 1.3; padding: 1px 4px; border-radius: 4px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .more { font-size: 11px; color: var(--muted); }
+  .cal-list h3 { font-size: 14px; margin: 0 0 8px; }
+  .cal-list ul { list-style: none; margin: 0; padding: 0; }
+  .cal-list li { display: grid; grid-template-columns: 4.2em minmax(0,1fr); gap: 8px; padding: 9px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; cursor: pointer; }
+  .cal-list li:hover { border-color: var(--ink); }
+  .cal-list .d { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cal-list .w { font-size: 12px; color: var(--muted); font-weight: 400; display: block; }
+  .cal-list .t b { display: block; }
+  .cal-list .t span { font-size: 13px; color: var(--muted); }
+  .cal-list .tag { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .cal-list .none { color: var(--muted); font-size: 14px; }
+  @media (max-width: 760px) {
+    .cal-body { grid-template-columns: minmax(0, 1fr); }
+    .cal-grid .day { min-height: 48px; }
+    .chip { font-size: 0; height: 6px; padding: 0; }
+    .more { font-size: 10px; }
+  }
+  @media (max-width: 480px) {
+    header h1 { display: none; }
+    .placebar { flex-wrap: nowrap; padding: 6px; gap: 6px; bottom: 10px; left: 12px; transform: none; max-width: calc(100% - 76px); }
+    .placebar #placeCount { display: none; }
+    .placebar.show ~ .scale { display: none; }
+    .placebar button { padding: 9px 10px; font-size: 13px; }
+    .hint { font-size: 12px; white-space: nowrap; }
+  }
   @media (max-width: 760px) {
     main { flex-direction: column; }
     aside { width: auto; height: 42%; border-left: none; border-top: 1px solid var(--line); }
@@ -152,6 +211,7 @@
 <header>
   <h1>🐝 양봉장 배치도</h1>
   <button id="btnAdd" class="primary">＋ 벌통 설치</button>
+  <button id="btnCal">달력</button>
   <span class="spacer"></span>
   <span class="sync" id="sync"></span>
   <button id="btnExport" title="배치도를 JSON 파일로 저장" hidden>내보내기</button>
@@ -183,7 +243,12 @@
         <g id="ghostLayer"></g>
       </g>
     </svg>
-    <div class="hint" id="hint">설치할 위치를 누르세요 · Esc로 취소</div>
+    <div class="hint" id="hint">놓을 곳을 계속 눌러 여러 개 설치하세요</div>
+    <div class="placebar" id="placebar">
+      <span id="placeCount">설치 중</span>
+      <button class="undo" id="btnUndoPlace" disabled>방금 것 취소</button>
+      <button class="done" id="btnDonePlace">설치 끝내기</button>
+    </div>
     <svg class="compass" width="44" height="44" viewBox="-22 -22 44 44">
       <circle r="20" fill="rgba(255,255,255,.85)"/>
       <path d="M0 -15 L5 2 L0 -1 L-5 2Z" fill="#d2553f"/>
@@ -199,6 +264,21 @@
   </div>
 
   <aside id="panel"></aside>
+
+  <section id="cal" hidden>
+    <div class="cal-head">
+      <button class="nav" id="calPrev" title="이전 달">‹</button>
+      <h2 id="calTitle"></h2>
+      <button class="nav" id="calNext" title="다음 달">›</button>
+      <button id="calToday">오늘</button>
+      <span class="spacer" style="flex:1"></span>
+      <button id="calClose">닫기</button>
+    </div>
+    <div class="cal-body">
+      <div class="cal-grid" id="calGrid"></div>
+      <div class="cal-list" id="calList"></div>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -400,6 +480,7 @@
     for (const h of ordered) drawHive(h, hiveLayer);
     renderDistances();
     renderPanel();
+    if (!cal.hidden) renderCal();
   }
 
   // 선택한 벌통에서 가장 가까운 벌통까지 거리 표시
@@ -466,10 +547,6 @@
           ${Object.entries(STATUS).map(([k, v]) =>
             `<button data-status="${k}" class="${s.status === k ? 'on' : ''}"><span class="dot" style="background:${v.color}"></span>${v.label}</button>`).join('')}
         </div></div>
-        <div class="row">
-          <div class="field"><label>X (m, 동쪽 +)</label><input id="fX" type="number" step="0.1" value="${s.x.toFixed(2)}" ${L ? 'disabled' : ''}></div>
-          <div class="field"><label>Y (m, 남쪽 +)</label><input id="fY" type="number" step="0.1" value="${s.y.toFixed(2)}" ${L ? 'disabled' : ''}></div>
-        </div>
         <div class="field"><label>입구 방향: <b id="dirLabel">${dirName(s.rot)}</b>쪽</label>
           <input id="fRot" type="range" min="0" max="345" step="15" value="${((s.rot % 360) + 360) % 360}" ${L ? 'disabled' : ''}></div>
         <div class="field"><label>뚜껑 색</label><div class="status-group">
@@ -486,7 +563,6 @@
         <li data-id="${h.id}" class="${h.id === selectedId ? 'sel' : ''}">
           <span class="dot" style="background:${(STATUS[h.status] || STATUS.ok).color}"></span>
           <span class="nm">${esc(h.name || '이름 없음')}</span>${h.locked ? '<span class="lk">고정</span>' : ''}
-          <span class="pos">${h.x.toFixed(1)}, ${h.y.toFixed(1)}</span>
         </li>`).join('')}
     </ul></div>`;
     panel.innerHTML = html;
@@ -510,8 +586,6 @@
       if (tt) tt.textContent = s.name || '이름 없는 벌통';
     });
     panel.querySelector('#fMemo').oninput = e => upd(() => s.memo = e.target.value);
-    panel.querySelector('#fX').onchange = e => upd(() => s.x = parseFloat(e.target.value) || 0, true);
-    panel.querySelector('#fY').onchange = e => upd(() => s.y = parseFloat(e.target.value) || 0, true);
     panel.querySelector('#fRot').oninput = e => upd(() => {
       s.rot = parseFloat(e.target.value);
       panel.querySelector('#dirLabel').textContent = dirName(s.rot);
@@ -578,14 +652,39 @@
   const round = v => Math.round(v * 100) / 100;
 
   // ---------- placing mode ----------
+  const placebar = document.getElementById('placebar');
+  const btnUndoPlace = document.getElementById('btnUndoPlace');
+  let placedNow = [];
+  function updatePlacebar() {
+    document.getElementById('placeCount').textContent = placedNow.length ? `이번에 ${placedNow.length}개 설치함` : '놓을 곳을 누르세요';
+    btnUndoPlace.disabled = !placedNow.length;
+  }
   function setPlacing(on) {
     placing = on;
     svg.classList.toggle('placing', on);
     btnAdd.classList.toggle('active', on);
+    btnAdd.textContent = on ? '✓ 설치 끝내기' : '＋ 벌통 설치';
     hint.classList.toggle('show', on);
+    placebar.classList.toggle('show', on);
     ghostLayer.innerHTML = '';
+    if (on) placedNow = [];
+    updatePlacebar();
   }
   btnAdd.onclick = () => setPlacing(!placing);
+  document.getElementById('btnDonePlace').onclick = () => setPlacing(false);
+  btnUndoPlace.onclick = () => {
+    const id = placedNow.pop(); if (!id) return;
+    state.hives = state.hives.filter(h => h.id !== id);
+    if (selectedId === id) selectedId = placedNow[placedNow.length - 1] || null;
+    save(); render(); updatePlacebar();
+  };
+  function placeAt(cx, cy) {
+    const w = screenToWorld(cx, cy);
+    const h = makeHive(snap(w.x), snap(w.y));
+    placedNow.push(h.id);
+    selectedId = h.id; save(); render(); updatePlacebar();
+    hint.classList.remove('show');
+  }
 
   // ---------- pointer interactions ----------
   const pointers = new Map();
@@ -605,9 +704,8 @@
 
     const w = screenToWorld(e.clientX, e.clientY);
     if (placing) {
-      const h = makeHive(snap(w.x), snap(w.y));
-      selectedId = h.id; save(); setPlacing(false); render();
-      drag = null;
+      // 누르고 바로 떼면 설치, 끌면 지도 이동
+      drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, place: true };
       return;
     }
 
@@ -672,6 +770,7 @@
     pointers.delete(e.pointerId);
     if (!drag) return;
     if (drag.type === 'pinch') { if (pointers.size < 2) drag = null; return; }
+    if (drag.type === 'pan' && !drag.moved && drag.place) { placeAt(e.clientX, e.clientY); drag = null; return; }
     if (drag.type === 'pan' && !drag.moved && selectedId) { selectedId = null; render(); }
     if (drag.type === 'move' || drag.type === 'rotate') { save(); render(); }
     drag = null;
@@ -693,7 +792,7 @@
   // 키보드: 방향키로 미세 이동, R로 회전, Delete로 삭제
   document.addEventListener('keydown', e => {
     if (e.target.matches('input, textarea')) return;
-    if (e.key === 'Escape') { setPlacing(false); return; }
+    if (e.key === 'Escape') { setPlacing(false); cal.hidden = true; return; }
     const s = getSel(); if (!s || s.locked) return;
     const step = e.shiftKey ? 1 : 0.1;
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
@@ -728,6 +827,101 @@
     } catch (err) { syncEl.textContent = '파일을 읽을 수 없어요'; }
     fileInput.value = '';
   };
+
+  // ---------- calendar ----------
+  const cal = document.getElementById('cal');
+  const FIELD_COLORS = ['#c47f00', '#3b8a3b', '#3b6fc4', '#b4492f', '#7a4fb0', '#1f8a8a', '#a0527a'];
+  const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  let calMonth = null, calPick = null;
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  function calEvents() {
+    const out = [];
+    state.fields.forEach((f, fi) => {
+      if (f.type !== 'date') return;
+      for (const h of state.hives) {
+        const v = h.values && h.values[f.id];
+        if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) out.push({ date: v, hive: h, field: f, color: FIELD_COLORS[fi % FIELD_COLORS.length] });
+      }
+    });
+    return out.sort((a, b) => a.date.localeCompare(b.date) || (a.hive.name || '').localeCompare(b.hive.name || ''));
+  }
+  function openCal() {
+    setPlacing(false);
+    const evs = calEvents();
+    const now = new Date();
+    const thisMonth = ymd(now).slice(0, 7);
+    if (!calMonth) {
+      calMonth = thisMonth;
+      if (evs.length && !evs.some(e => e.date.startsWith(thisMonth))) {
+        const future = evs.find(e => e.date >= ymd(now));
+        calMonth = (future || evs[evs.length - 1]).date.slice(0, 7);
+      }
+    }
+    calPick = null;
+    cal.hidden = false;
+    renderCal();
+  }
+  function shiftMonth(n) {
+    const [y, m] = calMonth.split('-').map(Number);
+    const d = new Date(y, m - 1 + n, 1);
+    calMonth = ymd(d).slice(0, 7); calPick = null; renderCal();
+  }
+  function renderCal() {
+    const [y, m] = calMonth.split('-').map(Number);
+    document.getElementById('calTitle').textContent = `${y}년 ${m}월`;
+    const evs = calEvents();
+    const byDay = {};
+    for (const e of evs) (byDay[e.date] ||= []).push(e);
+    const first = new Date(y, m - 1, 1);
+    const start = new Date(y, m - 1, 1 - first.getDay());
+    const today = ymd(new Date());
+    let html = DOW.map((d, i) => `<div class="dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('');
+    const weeks = Math.ceil((first.getDay() + new Date(y, m, 0).getDate()) / 7);
+    for (let i = 0; i < weeks * 7; i++) {
+      const d = new Date(start); d.setDate(start.getDate() + i);
+      const key = ymd(d), list = byDay[key] || [];
+      const cls = ['day', d.getMonth() !== m - 1 ? 'out' : '', key === today ? 'today' : '', key === calPick ? 'picked' : '', d.getDay() === 0 ? 'sun' : d.getDay() === 6 ? 'sat' : ''].join(' ');
+      html += `<button class="${cls}" data-day="${key}"><span class="dn">${d.getDate()}</span>
+        ${list.slice(0, 3).map(e => `<span class="chip" style="background:${e.color}">${esc(e.hive.name || '이름 없음')}</span>`).join('')}
+        ${list.length > 3 ? `<span class="more">+${list.length - 3}</span>` : list.length && window.innerWidth <= 760 ? `<span class="more">${list.length}건</span>` : ''}
+      </button>`;
+    }
+    const grid = document.getElementById('calGrid');
+    grid.innerHTML = html;
+    grid.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+      calPick = calPick === b.dataset.day ? null : b.dataset.day; renderCal();
+    });
+    // 오른쪽(휴대폰은 아래) 목록: 고른 날 또는 이번 달 전체
+    const shown = calPick ? (byDay[calPick] || []) : evs.filter(e => e.date.startsWith(calMonth));
+    const pd = calPick ? new Date(calPick + 'T00:00') : null;
+    const head = calPick ? `${pd.getMonth() + 1}월 ${pd.getDate()}일 (${DOW[pd.getDay()]}) 기록` : `${m}월 기록 ${shown.length}건`;
+    let lh = `<h3>${head}</h3>`;
+    if (!state.fields.some(f => f.type === 'date')) {
+      lh += `<p class="none">아직 날짜 항목이 없어요. 벌통을 누르고 기록에 "분봉날짜" 같은 항목을 추가한 뒤 날짜를 적으면 여기에 모여요.</p>`;
+    } else if (!shown.length) {
+      lh += `<p class="none">${calPick ? '이 날은' : '이번 달에는'} 적은 날짜가 없어요.</p>`;
+    } else {
+      lh += '<ul>' + shown.map(e => {
+        const dd = new Date(e.date + 'T00:00');
+        return `<li data-hive="${esc(e.hive.id)}">
+          <span class="d">${dd.getMonth() + 1}/${dd.getDate()}<span class="w">${DOW[dd.getDay()]}요일</span></span>
+          <span class="t"><b>${esc(e.hive.name || '이름 없는 벌통')}</b><span><i class="tag" style="background:${e.color}"></i>${esc(e.field.label)}</span></span>
+        </li>`;
+      }).join('') + '</ul>';
+    }
+    const list = document.getElementById('calList');
+    list.innerHTML = lh;
+    list.querySelectorAll('[data-hive]').forEach(li => li.onclick = () => {
+      selectedId = li.dataset.hive; cal.hidden = true;
+      const h = getSel(); if (h) { view.x = h.x; view.y = h.y; applyView(); }
+      render(); panel.scrollTop = 0;
+    });
+  }
+  document.getElementById('btnCal').onclick = () => cal.hidden ? openCal() : (cal.hidden = true);
+  document.getElementById('calClose').onclick = () => cal.hidden = true;
+  document.getElementById('calPrev').onclick = () => shiftMonth(-1);
+  document.getElementById('calNext').onclick = () => shiftMonth(1);
+  document.getElementById('calToday').onclick = () => { calMonth = ymd(new Date()).slice(0, 7); calPick = null; renderCal(); };
 
   // ---------- init ----------
   window.addEventListener('resize', applyView);
