@@ -101,6 +101,22 @@
   }
   .list li:hover { background: #faf7ef; }
   .list li.sel { background: #fff4d6; }
+  .name-input { font-size: 18px !important; font-weight: 700; }
+  .lock-btn { width: 100%; margin-bottom: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .lock-btn.on { background: #2b2a26; color: #fff; border-color: #2b2a26; }
+  .lock-btn svg { width: 16px; height: 16px; }
+  .rec { margin: 4px 0 14px; padding: 10px; background: #faf7ef; border: 1px solid var(--line); border-radius: 10px; }
+  .rec h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  .rec .item { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .rec .item .lab { font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .rec .item input { font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; width: 100%; background: #fff; color: var(--ink); }
+  .rec .item .x { padding: 4px 8px; font-size: 13px; color: var(--muted); }
+  .rec .item .x.armed { color: var(--bad); font-weight: 700; }
+  .rec .add { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; margin-top: 4px; }
+  .rec .add input, .rec .add select { font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; }
+  .rec .none { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  input:disabled { background: #f1eee6 !important; color: var(--muted) !important; }
+  .list li .lk { font-size: 11px; color: #fff; background: #2b2a26; border-radius: 4px; padding: 1px 5px; }
   .list li .pos { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
   /* hive svg styling */
@@ -196,6 +212,7 @@
 
   // ---------- state ----------
   let state = load() || { hives: [], nextNo: 1 };
+  if (!Array.isArray(state.fields)) state.fields = [];
   let selectedId = null;
   let placing = false;
   const view = { x: 0, y: 0, scale: 60 }; // scale = px per meter; x,y = world coords at screen center
@@ -267,6 +284,7 @@
   // 벌통 하나 그리기 (로컬 좌표: 중심 0,0 / 입구는 +y 방향(아래) 기준, rot으로 회전)
   function drawHive(h, parent, { ghost = false } = {}) {
     const g = el('g', { class: ghost ? 'hive ghost' : 'hive', 'data-id': h.id || '' }, parent);
+    if (h.locked) g.style.cursor = 'pointer';
     g.setAttribute('transform', `translate(${h.x} ${h.y}) rotate(${h.rot || 0})`);
     const w = HIVE_W, d = HIVE_D;
     el('rect', { class: 'shadow', x: -w / 2 + 0.04, y: -d / 2 + 0.05, width: w, height: d, rx: 0.03 }, g);
@@ -287,12 +305,20 @@
     // 번호 (회전 반대로 해서 항상 바로 보이게)
     const t = el('text', { class: 'label', transform: `rotate(${-(h.rot || 0)})` }, g);
     t.textContent = h.no != null ? h.no : '';
+    if (!ghost && h.locked) {
+      const lk = el('g', { transform: `translate(${-w / 2 + 0.08} ${-d / 2 + 0.08}) rotate(${-(h.rot || 0)})` }, g);
+      el('circle', { r: 0.065, fill: '#2b2a26' }, lk);
+      el('rect', { x: -0.03, y: -0.008, width: 0.06, height: 0.045, rx: 0.008, fill: '#fff' }, lk);
+      el('path', { d: 'M-0.018 -0.008 v-0.016 a0.018 0.018 0 0 1 0.036 0 v0.016', fill: 'none', stroke: '#fff', 'stroke-width': 0.01 }, lk);
+    }
     if (!ghost && h.name) {
       const n = el('text', { class: 'name', transform: `rotate(${-(h.rot || 0)}) translate(0 ${d / 2 + 0.24})` }, g);
       n.textContent = h.name;
     }
     if (!ghost && h.id === selectedId) {
       el('rect', { class: 'sel-ring', x: -w / 2 - 0.06, y: -d / 2 - 0.06, width: w + 0.12, height: d + 0.2, rx: 0.05 }, g);
+    }
+    if (!ghost && h.id === selectedId && !h.locked) {
       el('line', { class: 'rot-line', x1: 0, y1: -d / 2 - 0.06, x2: 0, y2: -d / 2 - 0.28 }, g);
       const handle = el('circle', { class: 'rot-handle', cx: 0, cy: -d / 2 - 0.32, r: 0.06, 'data-role': 'rotate' }, g);
       handle.dataset.role = 'rotate';
@@ -347,32 +373,53 @@
           빈 곳을 끌면 지도 이동, 휠/두 손가락으로 확대·축소.
         </p>`;
     } else {
+      const L = !!s.locked;
+      const vals = s.values || {};
       html += `<h2>${esc(s.no)}번 벌통</h2>
-        <div class="field"><label>이름</label><input id="fName" value="${esc(s.name)}" placeholder="예: 1번 군 (여왕 2025)"></div>
+        <div class="field"><label for="fName">벌통 이름</label><input id="fName" class="name-input" value="${esc(s.name)}" placeholder="이름을 입력하세요 (예: 봄 분봉군)"></div>
+        <button id="btnLock" class="lock-btn ${L ? 'on' : ''}">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" stroke="none"/><path d="${L ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V5a3 3 0 0 1 5.8-1'}"/></svg>
+          ${L ? '고정됨 · 눌러서 고정 풀기' : '위치 고정하기'}
+        </button>
+        <div class="rec">
+          <h3>기록</h3>
+          ${state.fields.length ? '' : '<p class="none">아래에 항목 이름(예: 분봉날짜)을 적고 추가하면 모든 벌통에 같은 항목이 생겨요.</p>'}
+          ${state.fields.map((f, i) => `
+            <div class="item">
+              <span class="lab">${i + 1}) ${esc(f.label)}</span>
+              <input data-field="${esc(f.id)}" type="${f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}" value="${esc(vals[f.id] ?? '')}">
+              <button class="x" data-delfield="${esc(f.id)}" title="항목 삭제">✕</button>
+            </div>`).join('')}
+          <div class="add">
+            <input id="newField" placeholder="예: 분봉날짜">
+            <select id="newType"><option value="auto">자동</option><option value="text">글</option><option value="date">날짜</option><option value="number">숫자</option></select>
+            <button id="btnAddField">추가</button>
+          </div>
+        </div>
         <div class="field"><label>상태</label><div class="status-group">
           ${Object.entries(STATUS).map(([k, v]) =>
             `<button data-status="${k}" class="${s.status === k ? 'on' : ''}"><span class="dot" style="background:${v.color}"></span>${v.label}</button>`).join('')}
         </div></div>
         <div class="row">
-          <div class="field"><label>X (m, 동쪽 +)</label><input id="fX" type="number" step="0.1" value="${s.x.toFixed(2)}"></div>
-          <div class="field"><label>Y (m, 남쪽 +)</label><input id="fY" type="number" step="0.1" value="${s.y.toFixed(2)}"></div>
+          <div class="field"><label>X (m, 동쪽 +)</label><input id="fX" type="number" step="0.1" value="${s.x.toFixed(2)}" ${L ? 'disabled' : ''}></div>
+          <div class="field"><label>Y (m, 남쪽 +)</label><input id="fY" type="number" step="0.1" value="${s.y.toFixed(2)}" ${L ? 'disabled' : ''}></div>
         </div>
         <div class="field"><label>입구 방향: <b id="dirLabel">${dirName(s.rot)}</b>쪽</label>
-          <input id="fRot" type="range" min="0" max="345" step="15" value="${((s.rot % 360) + 360) % 360}"></div>
+          <input id="fRot" type="range" min="0" max="345" step="15" value="${((s.rot % 360) + 360) % 360}" ${L ? 'disabled' : ''}></div>
         <div class="field"><label>뚜껑 색</label><div class="status-group">
           ${LID_COLORS.map(c => `<button data-color="${c}" class="${s.color === c ? 'on' : ''}" style="background:${c};height:30px"></button>`).join('')}
         </div></div>
         <div class="field"><label>메모</label><textarea id="fMemo" placeholder="내검 기록, 특이사항 등">${esc(s.memo)}</textarea></div>
         <div class="row">
           <button id="btnDup">복제</button>
-          <button id="btnDel" class="danger">삭제</button>
+          <button id="btnDel" class="danger" ${L ? 'disabled title="고정을 풀어야 삭제할 수 있어요"' : ''}>삭제</button>
         </div>`;
     }
     html += `<div class="list"><h3>벌통 목록 (${state.hives.length})</h3><ul>
       ${[...state.hives].sort((a, b) => a.no - b.no).map(h => `
         <li data-id="${h.id}" class="${h.id === selectedId ? 'sel' : ''}">
           <span class="dot" style="background:${(STATUS[h.status] || STATUS.ok).color}"></span>
-          <span class="nm">${esc(h.no)}번 ${esc(h.name || '')}</span>
+          <span class="nm">${esc(h.no)}번 ${esc(h.name || '')}</span>${h.locked ? '<span class="lk">고정</span>' : ''}
           <span class="pos">${h.x.toFixed(1)}, ${h.y.toFixed(1)}</span>
         </li>`).join('')}
     </ul></div>`;
@@ -401,6 +448,31 @@
       s.rot = parseFloat(e.target.value);
       panel.querySelector('#dirLabel').textContent = dirName(s.rot);
     });
+    panel.querySelector('#btnLock').onclick = () => upd(() => s.locked = !s.locked, true);
+    panel.querySelectorAll('[data-field]').forEach(inp => {
+      inp.oninput = inp.onchange = () => upd(() => {
+        s.values = { ...(s.values || {}) };
+        if (inp.value === '') delete s.values[inp.dataset.field]; else s.values[inp.dataset.field] = inp.value;
+      });
+    });
+    panel.querySelectorAll('[data-delfield]').forEach(b => b.onclick = () => {
+      if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '삭제?'; return; }
+      const id = b.dataset.delfield;
+      upd(() => {
+        state.fields = state.fields.filter(f => f.id !== id);
+        state.hives.forEach(h => { if (h.values) delete h.values[id]; });
+      }, true);
+    });
+    const addField = () => {
+      const inp = panel.querySelector('#newField');
+      const label = inp.value.trim();
+      if (!label) { inp.focus(); return; }
+      let type = panel.querySelector('#newType').value;
+      if (type === 'auto') type = /날짜|날자|일자|날$|일$/.test(label) ? 'date' : /수$|개수|무게|kg|장$/.test(label) ? 'number' : 'text';
+      upd(() => state.fields.push({ id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), label, type }), true);
+    };
+    panel.querySelector('#btnAddField').onclick = addField;
+    panel.querySelector('#newField').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addField(); } };
     panel.querySelectorAll('[data-status]').forEach(b => b.onclick = () => upd(() => s.status = b.dataset.status, true));
     panel.querySelectorAll('[data-color]').forEach(b => b.onclick = () => upd(() => s.color = b.dataset.color, true));
     panel.querySelector('#btnDel').onclick = () => {
@@ -476,8 +548,12 @@
       drag = { type: 'rotate', id: selectedId };
     } else if (hiveEl && hiveEl.dataset.id) {
       const h = state.hives.find(x => x.id === hiveEl.dataset.id);
-      if (selectedId !== h.id) { selectedId = h.id; render(); }
-      drag = { type: 'move', id: h.id, offX: w.x - h.x, offY: w.y - h.y, moved: false };
+      if (selectedId !== h.id) { selectedId = h.id; render(); panel.scrollTop = 0; }
+      if (h.locked) {
+        drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: true };
+      } else {
+        drag = { type: 'move', id: h.id, offX: w.x - h.x, offY: w.y - h.y, moved: false };
+      }
     } else {
       drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
       svg.classList.add('panning');
@@ -549,7 +625,7 @@
   document.addEventListener('keydown', e => {
     if (e.target.matches('input, textarea')) return;
     if (e.key === 'Escape') { setPlacing(false); return; }
-    const s = getSel(); if (!s) return;
+    const s = getSel(); if (!s || s.locked) return;
     const step = e.shiftKey ? 1 : 0.1;
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (moves[e.key]) {
@@ -579,7 +655,7 @@
     try {
       const data = JSON.parse(await f.text());
       if (!Array.isArray(data.hives)) throw new Error('형식 오류');
-      state = { hives: data.hives, nextNo: data.nextNo || (Math.max(0, ...data.hives.map(h => h.no || 0)) + 1) };
+      state = { fields: Array.isArray(data.fields) ? data.fields : [], hives: data.hives, nextNo: data.nextNo || (Math.max(0, ...data.hives.map(h => h.no || 0)) + 1) };
       selectedId = null; save(); render(); fitAll();
     } catch (err) { alert('파일을 읽을 수 없습니다: ' + err.message); }
     fileInput.value = '';
