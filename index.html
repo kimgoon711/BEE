@@ -150,7 +150,9 @@
   .list li .pos { white-space: nowrap; flex: none; margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
   /* hive svg styling */
-  .hive { cursor: move; }
+  .hive { cursor: pointer; }
+  .hive.editing { cursor: move; }
+  .hive .edit-ring { stroke: #ffd54a; stroke-width: 0.04; }
   .hive .shadow { fill: rgba(0,0,0,.22); }
   .hive .lid { stroke: #6b4a22; stroke-width: 0.02; }
   .hive .plank { stroke: rgba(80,50,20,.35); stroke-width: 0.012; }
@@ -239,6 +241,15 @@
   .dirs button { font-size: 15px; font-weight: 600; padding: 8px 4px; }
   .dirs button.on { background: #2b2a26; color: #fff; border-color: #2b2a26; }
   .rec h3 .sub { font-weight: 400; font-size: 12px; margin-left: 4px; }
+  .list.top { margin-top: 0; border-top: none; padding-top: 0; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .list li .lk.ed { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+  .hivehead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .hivehead h2 { margin: 0; flex: 1; min-width: 0; }
+  .editbtn { padding: 8px 16px; font-weight: 700; font-size: 15px; }
+  .editbtn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .editbox { background: #fff8e1; border: 1px solid #f0d58a; border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+  .edithint { margin: 0 0 10px; font-size: 13px; color: #7a5a00; }
+  .summary { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
   .witem { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
   .witem .lab { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .witem .cnt { font-size: 13px; color: #3b7a3b; font-weight: 600; white-space: nowrap; }
@@ -478,6 +489,7 @@
   const findHive = id => W().hives.find(h => h.id === id) || state.base.hives.find(h => h.id === id);
 
   let selectedId = null;
+  let editingId = null; // '편집'을 누른 벌통만 고정이 풀림
   let placing = false;
   const view = { x: 0, y: 0, scale: 60 }; // scale = px per meter; x,y = world coords at screen center
 
@@ -543,8 +555,8 @@
 
   // 벌통 하나 그리기 (로컬 좌표: 중심 0,0 / 입구는 +y 방향(아래) 기준, rot으로 회전)
   function drawHive(h, parent, { ghost = false } = {}) {
-    const g = el('g', { class: ghost ? 'hive ghost' : 'hive', 'data-id': h.id || '' }, parent);
-    if (h.locked) g.style.cursor = 'pointer';
+    const editing = !ghost && h.id === editingId;
+    const g = el('g', { class: ghost ? 'hive ghost' : editing ? 'hive editing' : 'hive', 'data-id': h.id || '' }, parent);
     g.setAttribute('transform', `translate(${h.x} ${h.y}) rotate(${h.rot || 0})`);
     const w = HIVE_W, d = HIVE_D;
     el('rect', { class: 'shadow', x: -w / 2 + 0.04, y: -d / 2 + 0.05, width: w, height: d, rx: 0.03 }, g);
@@ -575,16 +587,10 @@
         bt.textContent = n;
       }
     }
-    if (!ghost && h.locked) {
-      const lk = el('g', { transform: `translate(${-w / 2 + 0.08} ${-d / 2 + 0.08}) rotate(${-(h.rot || 0)})` }, g);
-      el('circle', { r: 0.065, fill: '#2b2a26' }, lk);
-      el('rect', { x: -0.03, y: -0.008, width: 0.06, height: 0.045, rx: 0.008, fill: '#fff' }, lk);
-      el('path', { d: 'M-0.018 -0.008 v-0.016 a0.018 0.018 0 0 1 0.036 0 v0.016', fill: 'none', stroke: '#fff', 'stroke-width': 0.01 }, lk);
-    }
     if (!ghost && h.id === selectedId) {
-      el('rect', { class: 'sel-ring', x: -w / 2 - 0.06, y: -d / 2 - 0.06, width: w + 0.12, height: d + 0.2, rx: 0.05 }, g);
+      el('rect', { class: editing ? 'sel-ring edit-ring' : 'sel-ring', x: -w / 2 - 0.06, y: -d / 2 - 0.06, width: w + 0.12, height: d + 0.2, rx: 0.05 }, g);
     }
-    if (!ghost && h.id === selectedId && !h.locked) {
+    if (editing) {
       el('line', { class: 'rot-line', x1: 0, y1: -d / 2 - 0.06, x2: 0, y2: -d / 2 - 0.28 }, g);
       const handle = el('circle', { class: 'rot-handle', cx: 0, cy: -d / 2 - 0.32, r: 0.06 }, g);
       handle.dataset.role = 'rotate';
@@ -675,8 +681,22 @@
 
   function renderPanel() {
     const w = W();
+    if (editingId && editingId !== selectedId) editingId = null;
     const s = getSel();
-    let html = '';
+    // 1) 벌통 목록 (번호 순서) — 맨 위
+    const allTasks = openTasks(null);
+    let html = `<div class="list top"><h3>벌통 목록 (${w.hives.length})${cur ? ` · ${fmtDate(cur)}` : ' · 기본'}</h3><ul>
+      ${allTasks.length ? `<li class="allrow"><span class="dot" style="background:#2b2a26"></span><span class="nm">모든 벌통 할 일</span>${taskLines(allTasks)}</li>` : ''}
+      ${[...w.hives].sort((a, b) => a.no - b.no).map(h => {
+        const tags = w.fields.filter(f => h.flags && h.flags[f.id]).map(f => f.label);
+        return `
+        <li data-id="${esc(h.id)}" class="${h.id === selectedId ? 'sel' : ''}">
+          <span class="dot" style="background:${(STATUS[h.status] || STATUS.ok).color}"></span>
+          <span class="nm">${esc(h.no)}번</span>${h.id === editingId ? '<span class="lk ed">편집 중</span>' : ''}
+          ${tags.length ? `<span class="ftags">${tags.map(esc).join(' · ')}</span>` : ''}
+          ${taskLines(openTasks(h.id))}
+        </li>`; }).join('')}
+    </ul></div>`;
     if (!s) {
       const where = cur ? fmtDate(cur) : '기본';
       const m = w.hives.length;
@@ -700,26 +720,47 @@
         </div>
         <p class="empty">
           <b>＋ 벌통 설치</b>를 누른 뒤 지도를 눌러 벌통을 놓으세요.
-          벌통을 <b>끌어서</b> 옮기고, 벌통을 누르면 번호·입구 방향·특이사항을 고칠 수 있어요.
+          벌통은 모두 고정되어 있어요. 벌통을 누르고 <b>편집</b>을 눌러야 옮기거나 번호·상태·방향·색을 바꿀 수 있어요.
           빈 곳을 끌면 지도 이동, 두 손가락으로 확대·축소.
         </p>`;
     } else {
-      const L = !!s.locked;
+      const E = editingId === s.id;
       const dupNo = w.hives.some(h => h !== s && h.no === s.no);
-      html += `<h2 id="selTitle">${esc(s.no)}번 벌통${cur ? ` <small>· ${fmtDate(cur)}</small>` : ''}</h2>
-        <div class="field"><label for="fNo">벌통 번호</label>
-          <div class="noRow">
-            <button id="noMinus" aria-label="번호 줄이기">−</button>
-            <input id="fNo" type="number" inputmode="numeric" min="1" step="1" value="${esc(s.no)}">
-            <button id="noPlus" aria-label="번호 늘리기">＋</button>
+      html += `<div class="hivehead ${E ? 'editing' : ''}">
+          <h2 id="selTitle">${esc(s.no)}번 벌통${cur ? ` <small>· ${fmtDate(cur)}</small>` : ''}</h2>
+          <button id="btnEdit" class="editbtn ${E ? 'on' : ''}">${E ? '✓ 편집 끝내기' : '편집'}</button>
+        </div>`;
+      if (E) {
+        html += `<div class="editbox">
+          <p class="edithint">지금은 고정이 풀려 있어요. 지도에서 끌어서 옮기고, 흰 동그라미로 방향을 돌릴 수 있어요.</p>
+          <div class="field"><label for="fNo">벌통 번호</label>
+            <div class="noRow">
+              <button id="noMinus" aria-label="번호 줄이기">−</button>
+              <input id="fNo" type="number" inputmode="numeric" min="1" step="1" value="${esc(s.no)}">
+              <button id="noPlus" aria-label="번호 늘리기">＋</button>
+            </div>
+            ${dupNo ? '<p class="warnline">같은 번호의 벌통이 있어요.</p>' : ''}
           </div>
-          ${dupNo ? '<p class="warnline">같은 번호의 벌통이 있어요.</p>' : ''}
-        </div>
-        <button id="btnLock" class="lock-btn ${L ? 'on' : ''}">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" stroke="none"/><path d="${L ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V5a3 3 0 0 1 5.8-1'}"/></svg>
-          ${L ? '고정됨 · 눌러서 고정 풀기' : '위치 고정하기'}
-        </button>
-        <div class="rec">
+          <div class="field"><label>상태</label><div class="status-group">
+            ${Object.entries(STATUS).map(([k, v]) =>
+              `<button data-status="${k}" class="${s.status === k ? 'on' : ''}"><span class="dot" style="background:${v.color}"></span>${v.label}</button>`).join('')}
+          </div></div>
+          <div class="field"><label>입구 방향: <b>${dirName(s.rot)}</b>쪽</label><div class="status-group dirs">
+            ${DIRS.map(d => `<button data-rot="${d.rot}" class="${norm90(s.rot) === d.rot ? 'on' : ''}">${d.k}</button>`).join('')}
+          </div></div>
+          <div class="field"><label>뚜껑 색</label><div class="status-group">
+            ${LID_COLORS.map(c => `<button data-color="${c}" class="${s.color === c ? 'on' : ''}" style="background:${c};height:30px" aria-label="뚜껑 색"></button>`).join('')}
+          </div></div>
+          <div class="row">
+            <button id="btnDup">복제</button>
+            <button id="btnDel" class="danger">삭제</button>
+          </div>
+        </div>`;
+      } else {
+        const st = STATUS[s.status] || STATUS.ok;
+        html += `<p class="summary"><span class="dot" style="background:${st.color}"></span>${st.label} · 입구 ${dirName(s.rot)}쪽 · 고정됨</p>`;
+      }
+      html += `<div class="rec">
           <h3>특이사항 <span class="sub">${cur ? fmtDate(cur) + ' · ' : '기본 · '}이 벌통만 체크 바꾸기</span></h3>
           ${w.fields.length ? '' : `<p class="none">아직 특이사항이 없어요. 지도 빈 곳을 눌러 선택을 풀면 모든 벌통에 한 번에 넣을 수 있어요.</p>`}
           ${w.fields.map(f => { const on = !!(s.flags && s.flags[f.id]); return `
@@ -731,37 +772,16 @@
             <button id="btnAddField">추가</button>
           </div>
         </div>
-        <div class="field"><label>상태</label><div class="status-group">
-          ${Object.entries(STATUS).map(([k, v]) =>
-            `<button data-status="${k}" class="${s.status === k ? 'on' : ''}"><span class="dot" style="background:${v.color}"></span>${v.label}</button>`).join('')}
-        </div></div>
-        <div class="field"><label>입구 방향: <b>${dirName(s.rot)}</b>쪽</label><div class="status-group dirs">
-          ${DIRS.map(d => `<button data-rot="${d.rot}" class="${norm90(s.rot) === d.rot ? 'on' : ''}" ${L ? 'disabled' : ''}>${d.k}</button>`).join('')}
-        </div></div>
-        <div class="field"><label>뚜껑 색</label><div class="status-group">
-          ${LID_COLORS.map(c => `<button data-color="${c}" class="${s.color === c ? 'on' : ''}" style="background:${c};height:30px" aria-label="뚜껑 색"></button>`).join('')}
-        </div></div>
-        <div class="field"><label for="fMemo">메모</label><textarea id="fMemo" placeholder="내검 기록 등">${esc(s.memo)}</textarea></div>
-        <div class="row">
-          <button id="btnDup">복제</button>
-          <button id="btnDel" class="danger" ${L ? 'disabled title="고정을 풀어야 삭제할 수 있어요"' : ''}>삭제</button>
-        </div>`;
+        <div class="field"><label for="fMemo">메모</label><textarea id="fMemo" placeholder="내검 기록 등">${esc(s.memo)}</textarea></div>`;
     }
-    const allTasks = openTasks(null);
-    html += `<div class="list"><h3>벌통 목록 (${w.hives.length})${cur ? ` · ${fmtDate(cur)}` : ' · 기본'}</h3><ul>
-      ${allTasks.length ? `<li class="allrow"><span class="dot" style="background:#2b2a26"></span><span class="nm">모든 벌통 할 일</span>${taskLines(allTasks)}</li>` : ''}
-      ${[...w.hives].sort((a, b) => a.no - b.no).map(h => {
-        const tags = w.fields.filter(f => h.flags && h.flags[f.id]).map(f => f.label);
-        return `
-        <li data-id="${esc(h.id)}" class="${h.id === selectedId ? 'sel' : ''}">
-          <span class="dot" style="background:${(STATUS[h.status] || STATUS.ok).color}"></span>
-          <span class="nm">${esc(h.no)}번</span>${h.locked ? '<span class="lk">고정</span>' : ''}
-          ${tags.length ? `<span class="ftags">${tags.map(esc).join(' · ')}</span>` : ''}
-          ${taskLines(openTasks(h.id))}
-        </li>`; }).join('')}
-    </ul></div>`;
     panel.innerHTML = html;
     bindPanel();
+  }
+
+  // 벌통을 고르면 목록 아래 벌통 정보가 보이도록 스크롤
+  function scrollToHive() {
+    const head = panel.querySelector('.hivehead');
+    if (head) panel.scrollTop += head.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8;
   }
 
   function openCalAt(d) {
@@ -781,7 +801,7 @@
     panel.querySelectorAll('.list li[data-id]').forEach(li => li.onclick = () => {
       selectedId = li.dataset.id;
       const h = getSel(); if (h) { view.x = h.x; view.y = h.y; applyView(); }
-      render();
+      render(); scrollToHive();
     });
     // 특이사항 전체 관리 (선택 없음 화면)
     const updAll = fn => { fn(); save(); render(); };
@@ -818,12 +838,11 @@
     });
     if (!s) return;
     const upd = (fn, full = false) => { fn(); save(); full ? render() : drawMap(); };
-    const setNo = v => { const n = Math.max(1, Math.round(Number(v) || 1)); upd(() => s.no = n, true); };
-    panel.querySelector('#fNo').onchange = e => setNo(e.target.value);
-    panel.querySelector('#noMinus').onclick = () => setNo(s.no - 1);
-    panel.querySelector('#noPlus').onclick = () => setNo(s.no + 1);
+    panel.querySelector('#btnEdit').onclick = () => {
+      editingId = editingId === s.id ? null : s.id;
+      render();
+    };
     panel.querySelector('#fMemo').oninput = e => upd(() => s.memo = e.target.value);
-    panel.querySelector('#btnLock').onclick = () => upd(() => s.locked = !s.locked, true);
     panel.querySelectorAll('[data-flag]').forEach(b => b.onclick = () => upd(() => {
       s.flags = { ...(s.flags || {}) };
       if (s.flags[b.dataset.flag]) delete s.flags[b.dataset.flag]; else s.flags[b.dataset.flag] = true;
@@ -841,6 +860,11 @@
     };
     panel.querySelector('#btnAddField').onclick = addField;
     panel.querySelector('#newField').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addField(); } };
+    if (editingId !== s.id) return;
+    const setNo = v => { const n = Math.max(1, Math.round(Number(v) || 1)); upd(() => s.no = n, true); };
+    panel.querySelector('#fNo').onchange = e => setNo(e.target.value);
+    panel.querySelector('#noMinus').onclick = () => setNo(s.no - 1);
+    panel.querySelector('#noPlus').onclick = () => setNo(s.no + 1);
     panel.querySelectorAll('[data-status]').forEach(b => b.onclick = () => upd(() => s.status = b.dataset.status, true));
     panel.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => upd(() => s.rot = Number(b.dataset.rot), true));
     panel.querySelectorAll('[data-color]').forEach(b => b.onclick = () => upd(() => s.color = b.dataset.color, true));
@@ -851,7 +875,7 @@
     };
     panel.querySelector('#btnDup').onclick = () => {
       const h = makeHive(s.x + 0.8, s.y, { rot: s.rot, color: s.color });
-      selectedId = h.id; save(); render();
+      selectedId = h.id; editingId = h.id; save(); render();
     };
   }
 
@@ -928,8 +952,8 @@
     } else if (hiveEl && hiveEl.dataset.id) {
       const h = W().hives.find(x => x.id === hiveEl.dataset.id);
       if (!h) return;
-      if (selectedId !== h.id) { selectedId = h.id; render(); panel.scrollTop = 0; }
-      if (h.locked) drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: true };
+      if (selectedId !== h.id) { selectedId = h.id; render(); scrollToHive(); }
+      if (h.id !== editingId) drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: true };
       else drag = { type: 'move', id: h.id, offX: p.x - h.x, offY: p.y - h.y, moved: false };
     } else {
       drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
@@ -999,7 +1023,7 @@
   document.addEventListener('keydown', e => {
     if (e.target.matches('input, textarea, select')) return;
     if (e.key === 'Escape') { setPlacing(false); cal.hidden = true; return; }
-    const s = getSel(); if (!s || s.locked) return;
+    const s = getSel(); if (!s || s.id !== editingId) return;
     const step = e.shiftKey ? 1 : 0.1;
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (moves[e.key]) {
