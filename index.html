@@ -239,6 +239,15 @@
   .dirs button { font-size: 15px; font-weight: 600; padding: 8px 4px; }
   .dirs button.on { background: #2b2a26; color: #fff; border-color: #2b2a26; }
   .rec h3 .sub { font-weight: 400; font-size: 12px; margin-left: 4px; }
+  .witem { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .witem .lab { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .witem .cnt { font-size: 13px; color: #3b7a3b; font-weight: 600; white-space: nowrap; }
+  .witem .acts { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+  .witem .acts button { padding: 5px 9px; font-size: 13px; }
+  .witem .acts button:disabled { opacity: .4; }
+  .witem .x { color: var(--muted); }
+  .witem .x.armed { color: var(--bad); font-weight: 700; }
+  .rec .add .primary { white-space: nowrap; }
   .flag { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
   .flagbtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; padding: 8px 10px; white-space: normal; }
   .flagbtn .box { width: 22px; height: 22px; flex: none; border: 2px solid #b9b2a2; border-radius: 6px; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: #fff; }
@@ -669,10 +678,29 @@
     const s = getSel();
     let html = '';
     if (!s) {
-      html += `<h2>벌통 정보</h2>
+      const where = cur ? fmtDate(cur) : '기본';
+      const m = w.hives.length;
+      html += `<h2>${where} 특이사항</h2>
+        <div class="rec">
+          <p class="none">여기서 추가하면 ${cur ? '이 날짜의' : '기본의'} <b>모든 벌통에 체크된 채로</b> 들어가요. 벌통을 누르면 그 벌통만 따로 체크를 바꾸거나 추가할 수 있어요.</p>
+          ${w.fields.map(f => { const n = w.hives.filter(h => h.flags && h.flags[f.id]).length; return `
+            <div class="witem">
+              <span class="lab">${esc(f.label)}</span>
+              <span class="cnt">${n}/${m}통</span>
+              <span class="acts">
+                <button data-allon="${esc(f.id)}" ${n === m ? 'disabled' : ''}>전체 체크</button>
+                <button data-alloff="${esc(f.id)}" ${n === 0 ? 'disabled' : ''}>전체 해제</button>
+                <button class="x" data-delfield="${esc(f.id)}">삭제</button>
+              </span>
+            </div>`; }).join('')}
+          <div class="add">
+            <input id="newFieldAll" placeholder="예: 응애">
+            <button id="btnAddFieldAll" class="primary">모든 벌통에 추가</button>
+          </div>
+        </div>
         <p class="empty">
-          <b>＋ 벌통 설치</b>를 누른 뒤 지도를 눌러 벌통을 놓으세요.<br>
-          벌통을 <b>끌어서</b> 옮기고, 벌통을 누르면 번호·입구 방향·특이사항을 고칠 수 있어요.<br>
+          <b>＋ 벌통 설치</b>를 누른 뒤 지도를 눌러 벌통을 놓으세요.
+          벌통을 <b>끌어서</b> 옮기고, 벌통을 누르면 번호·입구 방향·특이사항을 고칠 수 있어요.
           빈 곳을 끌면 지도 이동, 두 손가락으로 확대·축소.
         </p>`;
     } else {
@@ -692,15 +720,14 @@
           ${L ? '고정됨 · 눌러서 고정 풀기' : '위치 고정하기'}
         </button>
         <div class="rec">
-          <h3>특이사항 <span class="sub">${cur ? fmtDate(cur) + ' · ' : '기본 · '}체크하면 이 벌통에 있음</span></h3>
-          ${w.fields.length ? '' : `<p class="none">아래에서 특이사항(예: 응애, 분봉 기미)을 추가하면 ${cur ? '이 날짜의' : '기본 배치의'} 모든 벌통에 생겨요. 벌통마다 있으면 체크하세요.</p>`}
+          <h3>특이사항 <span class="sub">${cur ? fmtDate(cur) + ' · ' : '기본 · '}이 벌통만 체크 바꾸기</span></h3>
+          ${w.fields.length ? '' : `<p class="none">아직 특이사항이 없어요. 지도 빈 곳을 눌러 선택을 풀면 모든 벌통에 한 번에 넣을 수 있어요.</p>`}
           ${w.fields.map(f => { const on = !!(s.flags && s.flags[f.id]); return `
             <div class="flag">
               <button class="flagbtn ${on ? 'on' : ''}" data-flag="${esc(f.id)}" aria-pressed="${on}"><span class="box">${on ? '✓' : ''}</span><span class="lab">${esc(f.label)}</span></button>
-              <button class="x" data-delfield="${esc(f.id)}" title="모든 벌통에서 이 항목 삭제">삭제</button>
             </div>`; }).join('')}
           <div class="add">
-            <input id="newField" placeholder="${cur ? '이 날짜' : '기본'}에 특이사항 추가 (예: 응애)">
+            <input id="newField" placeholder="이 벌통에만 특이사항 추가">
             <button id="btnAddField">추가</button>
           </div>
         </div>
@@ -756,6 +783,39 @@
       const h = getSel(); if (h) { view.x = h.x; view.y = h.y; applyView(); }
       render();
     });
+    // 특이사항 전체 관리 (선택 없음 화면)
+    const updAll = fn => { fn(); save(); render(); };
+    const addAll = () => {
+      const inp = panel.querySelector('#newFieldAll');
+      const label = inp.value.trim();
+      if (!label) { inp.focus(); return; }
+      updAll(() => {
+        const w = W(), id = newId('f');
+        w.fields.push({ id, label });
+        for (const h of w.hives) h.flags = { ...(h.flags || {}), [id]: true };
+      });
+      const again = panel.querySelector('#newFieldAll'); if (again) again.focus();
+    };
+    const fa = panel.querySelector('#btnAddFieldAll');
+    if (fa) {
+      fa.onclick = addAll;
+      panel.querySelector('#newFieldAll').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addAll(); } };
+    }
+    panel.querySelectorAll('[data-allon]').forEach(b => b.onclick = () => updAll(() => {
+      for (const h of W().hives) h.flags = { ...(h.flags || {}), [b.dataset.allon]: true };
+    }));
+    panel.querySelectorAll('[data-alloff]').forEach(b => b.onclick = () => updAll(() => {
+      for (const h of W().hives) if (h.flags) { h.flags = { ...h.flags }; delete h.flags[b.dataset.alloff]; }
+    }));
+    panel.querySelectorAll('[data-delfield]').forEach(b => b.onclick = () => {
+      if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '정말 삭제?'; return; }
+      const id = b.dataset.delfield;
+      updAll(() => {
+        const w = W();
+        w.fields = w.fields.filter(f => f.id !== id);
+        for (const h of w.hives) if (h.flags) delete h.flags[id];
+      });
+    });
     if (!s) return;
     const upd = (fn, full = false) => { fn(); save(); full ? render() : drawMap(); };
     const setNo = v => { const n = Math.max(1, Math.round(Number(v) || 1)); upd(() => s.no = n, true); };
@@ -768,20 +828,15 @@
       s.flags = { ...(s.flags || {}) };
       if (s.flags[b.dataset.flag]) delete s.flags[b.dataset.flag]; else s.flags[b.dataset.flag] = true;
     }, true));
-    panel.querySelectorAll('[data-delfield]').forEach(b => b.onclick = () => {
-      if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '모든 벌통에서 삭제?'; return; }
-      const id = b.dataset.delfield;
-      upd(() => {
-        const w = W();
-        w.fields = w.fields.filter(f => f.id !== id);
-        for (const h of w.hives) if (h.flags) delete h.flags[id];
-      }, true);
-    });
     const addField = () => {
       const inp = panel.querySelector('#newField');
       const label = inp.value.trim();
       if (!label) { inp.focus(); return; }
-      upd(() => W().fields.push({ id: newId('f'), label }), true);
+      upd(() => {
+        const id = newId('f');
+        W().fields.push({ id, label });
+        s.flags = { ...(s.flags || {}), [id]: true };
+      }, true);
       const again = panel.querySelector('#newField'); if (again) again.focus();
     };
     panel.querySelector('#btnAddField').onclick = addField;
