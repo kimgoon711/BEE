@@ -1,6 +1,6 @@
 // 양봉장 배치도 - 오프라인용 서비스 워커
 // 앱을 고친 뒤에는 VERSION 숫자를 올려야 새 버전이 확실히 퍼집니다.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'bee-app-' + VERSION;
 const FILES = [
   './',

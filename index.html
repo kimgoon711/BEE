@@ -388,13 +388,16 @@
   function dirName(rot) { return (DIRS.find(d => d.rot === norm90(rot)) || DIRS[2]).k; }
 
   // ---------- data ----------
-  // 저장 형식 v2:
-  //   fields: 특이사항 항목 (모든 벌통·모든 날짜 공통)
-  //   base:   기본 배치 { hives }
-  //   days:   날짜별 배치 { 'YYYY-MM-DD': { hives } } — 기본과 다를 때만 저장
+  // 저장 형식 v3:
+  //   base:   기본 배치 { hives, fields }
+  //   days:   날짜별 배치 { 'YYYY-MM-DD': { hives, fields } } — 기본과 다를 때만 저장
+  //   fields: 그 배치의 특이사항 항목 (그 배치의 모든 벌통에 생기고, 벌통마다 체크)
   //   tasks:  할 일
   // 벌통: { id, no, x, y, rot(0/90/180/270), status, color, memo, locked, flags: { 항목id: true } }
-  function fixWorld(w) {
+  function fixFields(list) {
+    return Array.isArray(list) ? list.filter(f => f && f.id).map(f => ({ id: f.id, label: String(f.label || '') })) : [];
+  }
+  function fixWorld(w, fallbackFields) {
     const hives = (Array.isArray(w && w.hives) ? w.hives : []).map((h, i) => ({
       id: h.id || newId('h'),
       no: Number.isFinite(Number(h.no)) && Number(h.no) > 0 ? Math.round(Number(h.no)) : i + 1,
@@ -404,16 +407,17 @@
       memo: h.memo || '', locked: !!h.locked,
       flags: h.flags && typeof h.flags === 'object' ? { ...h.flags } : {},
     }));
-    return { hives };
+    const fields = fixFields(w && Array.isArray(w.fields) ? w.fields : fallbackFields);
+    return { hives, fields };
   }
   function migrate(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const tasks = Array.isArray(raw.tasks) ? raw.tasks.filter(t => t && isDate(t.date)).map(t => ({ ...t })) : [];
-    const fields = Array.isArray(raw.fields) ? raw.fields.filter(f => f && f.id).map(f => ({ id: f.id, label: String(f.label || '') })) : [];
+    const fields = fixFields(raw.fields); // v1·v2: 모든 배치 공통 항목 → 각 배치로 복사
     if (raw.base && Array.isArray(raw.base.hives)) {
       const days = {};
-      for (const [k, w] of Object.entries(raw.days || {})) if (isDate(k) && w && Array.isArray(w.hives)) days[k] = fixWorld(w);
-      return { v: 2, fields, base: fixWorld(raw.base), days, tasks };
+      for (const [k, w] of Object.entries(raw.days || {})) if (isDate(k) && w && Array.isArray(w.hives)) days[k] = fixWorld(w, fields);
+      return { v: 3, base: fixWorld(raw.base, fields), days, tasks };
     }
     if (!Array.isArray(raw.hives)) return null;
     // 예전(v1) 형식: 이름은 메모로, 날짜를 적은 기록은 할 일로 옮김
@@ -432,15 +436,15 @@
       if (h.name && h.name.trim()) memo = memo ? `${h.name.trim()}\n${memo}` : h.name.trim();
       return { ...h, memo, flags };
     });
-    return { v: 2, fields, base: fixWorld({ hives }), days: {}, tasks };
+    return { v: 3, base: fixWorld({ hives, fields }), days: {}, tasks };
   }
 
   let firstRun = false, raw = null;
   try { const s = localStorage.getItem(STORAGE_KEY); firstRun = s === null; raw = s ? JSON.parse(s) : null; } catch { raw = null; }
-  let state = migrate(raw) || { v: 2, fields: [], base: { hives: [] }, days: {}, tasks: [] };
+  let state = migrate(raw) || { v: 3, base: { hives: [], fields: [] }, days: {}, tasks: [] };
 
   let cur = null; // null = 기본 배치, 'YYYY-MM-DD' = 그 날짜 배치
-  const sameAsBase = w => JSON.stringify(w.hives) === JSON.stringify(state.base.hives);
+  const sameAsBase = w => JSON.stringify([w.hives, w.fields]) === JSON.stringify([state.base.hives, state.base.fields]);
   function W() {
     if (!cur) return state.base;
     if (!state.days[cur]) state.days[cur] = clone(state.base);
@@ -554,7 +558,7 @@
       t.textContent = txt;
     }
     if (!ghost) {
-      const n = state.fields.filter(f => h.flags && h.flags[f.id]).length;
+      const n = W().fields.filter(f => h.flags && h.flags[f.id]).length;
       if (n) {
         const b = el('g', { transform: `translate(${w / 2 - 0.07} ${d / 2 - 0.08}) rotate(${-(h.rot || 0)})` }, g);
         el('circle', { r: 0.055, fill: '#2b2a26' }, b);
@@ -688,15 +692,15 @@
           ${L ? '고정됨 · 눌러서 고정 풀기' : '위치 고정하기'}
         </button>
         <div class="rec">
-          <h3>특이사항 <span class="sub">체크하면 이 벌통에 있음</span></h3>
-          ${state.fields.length ? '' : '<p class="none">아래에서 특이사항(예: 응애, 분봉 기미, 여왕 없음)을 추가하면 모든 벌통에 생겨요. 벌통마다 있으면 체크하세요.</p>'}
-          ${state.fields.map(f => { const on = !!(s.flags && s.flags[f.id]); return `
+          <h3>특이사항 <span class="sub">${cur ? fmtDate(cur) + ' · ' : '기본 · '}체크하면 이 벌통에 있음</span></h3>
+          ${w.fields.length ? '' : `<p class="none">아래에서 특이사항(예: 응애, 분봉 기미)을 추가하면 ${cur ? '이 날짜의' : '기본 배치의'} 모든 벌통에 생겨요. 벌통마다 있으면 체크하세요.</p>`}
+          ${w.fields.map(f => { const on = !!(s.flags && s.flags[f.id]); return `
             <div class="flag">
               <button class="flagbtn ${on ? 'on' : ''}" data-flag="${esc(f.id)}" aria-pressed="${on}"><span class="box">${on ? '✓' : ''}</span><span class="lab">${esc(f.label)}</span></button>
               <button class="x" data-delfield="${esc(f.id)}" title="모든 벌통에서 이 항목 삭제">삭제</button>
             </div>`; }).join('')}
           <div class="add">
-            <input id="newField" placeholder="새 특이사항 (예: 응애)">
+            <input id="newField" placeholder="${cur ? '이 날짜' : '기본'}에 특이사항 추가 (예: 응애)">
             <button id="btnAddField">추가</button>
           </div>
         </div>
@@ -720,7 +724,7 @@
     html += `<div class="list"><h3>벌통 목록 (${w.hives.length})${cur ? ` · ${fmtDate(cur)}` : ' · 기본'}</h3><ul>
       ${allTasks.length ? `<li class="allrow"><span class="dot" style="background:#2b2a26"></span><span class="nm">모든 벌통 할 일</span>${taskLines(allTasks)}</li>` : ''}
       ${[...w.hives].sort((a, b) => a.no - b.no).map(h => {
-        const tags = state.fields.filter(f => h.flags && h.flags[f.id]).map(f => f.label);
+        const tags = w.fields.filter(f => h.flags && h.flags[f.id]).map(f => f.label);
         return `
         <li data-id="${esc(h.id)}" class="${h.id === selectedId ? 'sel' : ''}">
           <span class="dot" style="background:${(STATUS[h.status] || STATUS.ok).color}"></span>
@@ -768,15 +772,16 @@
       if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '모든 벌통에서 삭제?'; return; }
       const id = b.dataset.delfield;
       upd(() => {
-        state.fields = state.fields.filter(f => f.id !== id);
-        for (const w of [state.base, ...Object.values(state.days)]) for (const h of w.hives) if (h.flags) delete h.flags[id];
+        const w = W();
+        w.fields = w.fields.filter(f => f.id !== id);
+        for (const h of w.hives) if (h.flags) delete h.flags[id];
       }, true);
     });
     const addField = () => {
       const inp = panel.querySelector('#newField');
       const label = inp.value.trim();
       if (!label) { inp.focus(); return; }
-      upd(() => state.fields.push({ id: newId('f'), label }), true);
+      upd(() => W().fields.push({ id: newId('f'), label }), true);
       const again = panel.querySelector('#newField'); if (again) again.focus();
     };
     panel.querySelector('#btnAddField').onclick = addField;
@@ -957,7 +962,7 @@
   document.getElementById('btnExport').onclick = async () => {
     const now = new Date();
     const name = `양봉장백업_${ymd(now)}.json`;
-    const data = JSON.stringify({ app: 'bee-apiary', version: 2, savedAt: now.toISOString(), ...serialize() }, null, 2);
+    const data = JSON.stringify({ app: 'bee-apiary', version: 3, savedAt: now.toISOString(), ...serialize() }, null, 2);
     const blob = new Blob([data], { type: 'application/json' });
     // 아이패드·휴대폰: 공유 창에서 "파일에 저장"을 고를 수 있게
     try {
@@ -1074,7 +1079,7 @@
         const dcol = `<span class="d">${dd.getMonth() + 1}/${dd.getDate()}<span class="w">${DOW[dd.getDay()]}요일</span></span>`;
         if (e.kind === 'rec') {
           const w = state.days[e.date];
-          const nFlags = w.hives.reduce((n, h) => n + state.fields.filter(f => h.flags && h.flags[f.id]).length, 0);
+          const nFlags = w.hives.reduce((n, h) => n + w.fields.filter(f => h.flags && h.flags[f.id]).length, 0);
           return `<li data-openday="${e.date}">${dcol}<span class="t"><b>이 날짜 기록</b><span><i class="tag" style="background:var(--accent)"></i>벌통 ${w.hives.length}개 · 특이사항 ${nFlags}건 · 눌러서 열기</span></span></li>`;
         }
         const t = e.task;
